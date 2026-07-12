@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bilibili Video and Scripts Downloader</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=20260710-native-range2" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4v-3a4 4 0 0 1 4-4Z"/><path d="m8 3 3 3"/><path d="m16 3-3 3"/><path d="M9 13h.01"/><path d="M15 13h.01"/></svg></div>
+        <h1>Bilibili Video and Scripts Downloader</h1>
+      </div>
+      <div class="top-actions">
+        <button class="status-pill" id="topLoginBadge" type="button" title="登录中心" aria-live="polite"><span class="dot gray"></span><span>正在检查登录</span></button>
+        <div class="status-pill" id="topFfmpegBadge" aria-live="polite"><span class="dot gray"></span><span>检查 ffmpeg</span></div>
+        <span class="top-divider" aria-hidden="true"></span>
+        <button class="ghost-btn" id="settingsBtn" type="button" title="下载设置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H10.4v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-3.2h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h3.2v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.38.37.72.6 1 .28.27.66.4 1.09.4H21v3.2h-.09a1.7 1.7 0 0 0-1.51 1.4Z"/></svg><span>设置</span></button>
+        <button class="ghost-btn" id="helpBtn" type="button" title="流程检查"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.5 2.5 0 1 1 3.7 2.2c-.9.5-1.4 1-1.4 2"/><path d="M12 17h.01"/></svg><span>帮助</span></button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="login-panel">
+        <div class="panel-head">
+          <div><h2>登录中心</h2><p id="loginSummary" aria-live="polite">正在验证登录状态</p></div>
+          <span class="status-dot" id="loginDot"></span>
+        </div>
+        <div class="login-state" id="loginStateCard"></div>
+        <nav class="login-methods" id="loginTabs" aria-label="登录方式">
+          <button class="tab active" data-tab="qr" type="button" aria-selected="true"><span class="method-icon"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v6h-6v-2"/></svg></span><span>扫码登录</span><svg class="method-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="tab" data-tab="password" type="button" aria-selected="false"><span class="method-icon"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="3.5"/><path d="m10 13 8-8 2 2-2 2 1.5 1.5-2 2L16 11l-3.5 3.5"/></svg></span><span>账号密码</span><svg class="method-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="tab" data-tab="browser" type="button" aria-selected="false"><span class="method-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9S14.4 18.5 12 21M12 3C9.6 5.5 8.4 8.5 8.4 12S9.6 18.5 12 21"/></svg></span><span>浏览器导入</span><svg class="method-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="tab" data-tab="manual" type="button" aria-selected="false"><span class="method-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM7 9h.01M10 9h.01M13 9h.01M16 9h.01M7 13h.01M10 13h.01M13 13h4M7 16h10"/></svg></span><span>手动 Cookie</span><svg class="method-arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+        </nav>
+        <div class="privacy-note"><span class="dot green"></span><span>Cookie 仅保存在本机</span></div>
+      </aside>
+
+      <section class="main-stack">
+        <section class="flow-panel">
+          <div class="feature-block input-block">
+            <div class="section-title-row"><div><h2>视频地址</h2><p>支持 BV、av、b23.tv 与移动端分享链接</p></div><span class="stage-chip" id="flowStage" aria-live="polite">等待输入</span></div>
+            <div class="url-row"><label class="field wide"><span class="sr-only">视频地址</span><input id="urlInput" aria-label="B站视频地址" placeholder="输入 B站视频地址" value="https://b23.tv/Cd5jQXC" /></label><button class="primary" id="parseBtn" type="button">解析视频</button></div>
+          </div>
+
+          <div class="feature-block video-block">
+            <div class="section-title-row compact"><h2>视频信息</h2></div>
+            <div class="video-preview" id="videoCard"><div class="cover-placeholder"><span>等待解析</span></div><div class="video-info-content"><div class="video-heading"><h3>尚未解析视频</h3><p>解析完成后显示标题、UP 主、分 P、清晰度与字幕轨道。</p></div></div></div>
+          </div>
+
+          <div class="feature-block settings-block">
+            <div class="section-title-row compact"><h2>下载设置</h2><span class="section-summary">自动最佳 · MP4 · 断点续传</span></div>
+            <div class="settings-grid">
+              <label class="field"><span>清晰度</span><select id="qualitySelect"><option value="best">自动最佳</option></select></label>
+              <label class="field"><span>分 P</span><select id="pageSelect"><option value="1">当前 P</option></select></label>
+              <div class="field output-field">
+                <div class="directory-label-row">
+                  <span>输出目录</span>
+                  <div class="directory-status" id="outputDirStatus" role="status" aria-live="polite"><i></i><span>待校验</span></div>
+                </div>
+                <div class="directory-control">
+                  <input id="outputDir" aria-describedby="outputDirStatus" autocomplete="off" value="app/downloads" />
+                  <button class="directory-picker" id="outputDirPicker" type="button" title="选择输出文件夹" aria-label="选择输出文件夹"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v10H3z"/><path d="M12 11v6m-3-3h6"/></svg></button>
+                  <div class="directory-inline-actions" role="group" aria-label="默认目录操作">
+                    <button class="directory-icon-action" id="setDefaultOutputBtn" type="button" aria-label="设为默认输出目录" title="设为默认" data-tooltip="设为默认">
+                      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.5 4.5h11v15l-5.5-3.4-5.5 3.4z" /></svg>
+                    </button>
+                    <button class="directory-icon-action" id="restoreOutputDefaultBtn" type="button" aria-label="恢复系统默认目录" title="恢复默认" data-tooltip="恢复默认">
+                      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 5v5h5" /><path d="M5.8 15.5a7 7 0 1 0 .8-8.1L4.5 10" /></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="directory-actions">
+                  <button class="directory-text-action create" id="createOutputDirBtn" type="button" hidden>创建该文件夹</button>
+                </div>
+              </div>
+            </div>
+            <div class="toggle-grid">
+              <label class="toggle"><input id="downloadSubtitle" type="checkbox" checked><span>下载字幕</span><small>JSON / SRT</small></label>
+              <label class="toggle"><input id="generateTranscript" type="checkbox" checked><span>生成台本</span><small>TXT / MD</small></label>
+              <label class="toggle"><input id="asrFallback" type="checkbox"><span>ASR fallback</span><small>无字幕时</small></label>
+              <label class="toggle"><input id="keepRaw" type="checkbox" checked><span>保留原始流</span><small>M4S</small></label>
+              <label class="toggle"><input id="overwrite" type="checkbox"><span>覆盖已有文件</span><small>谨慎使用</small></label>
+              <label class="toggle"><input id="resume" type="checkbox" checked><span>断点续传</span><small>Range</small></label>
+            </div>
+            <details class="advanced-settings"><summary>高级设置</summary><div class="advanced-row"><label class="field"><span>并发数</span><input id="concurrency" type="number" min="1" max="12" value="4"></label><label class="field"><span>分片大小</span><select id="chunkSize"><option value="8388608">8 MB</option><option value="4194304">4 MB</option><option value="16777216">16 MB</option></select></label><label class="field"><span>输出格式</span><select id="outputFormat"><option value="mp4">MP4</option><option value="mp3">MP3</option></select></label></div><div class="desktop-tools"><button class="secondary" id="openLogsDirBtn" type="button">打开日志目录</button><button class="secondary" id="exportDiagnosticsBtn" type="button">导出脱敏诊断包</button></div></details>
+            <div class="action-row"><button class="primary big" id="startBtn" type="button" disabled>开始下载</button><button class="secondary" id="pauseBtn" type="button" disabled>暂停</button><button class="secondary" id="resumeBtn" type="button" disabled>继续</button><button class="secondary cancel-action" id="cancelBtn" type="button" disabled>取消</button></div>
+          </div>
+        </section>
+
+        <section class="feature-block results-panel">
+          <div class="results-copy"><h2>下载结果</h2></div>
+          <div class="result-actions" id="resultActions"><button class="primary result-primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M5 19h14"/></svg>下载视频</button><button class="secondary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v10H3z"/></svg>打开输出文件夹</button><button class="secondary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5z"/><circle cx="12" cy="12" r="9"/></svg>打开视频文件</button><button class="secondary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/></svg>打开台本文件</button><button class="secondary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>查看日志</button></div>
+        </section>
+      </section>
+
+      <aside class="activity-stack">
+        <section class="progress-panel">
+          <div class="panel-head"><div><h2>任务进度</h2><p id="taskStage">准备就绪</p></div><span class="task-status" id="taskStatus" aria-live="polite">等待</span></div>
+          <div class="progress-overview"><div class="progress-ring" role="progressbar" aria-label="任务总进度" aria-valuemin="0" aria-valuemax="100"><div class="progress-ring-core"><strong id="totalProgressText">0%</strong><span>总进度</span></div></div><div class="progress-overview-copy"><b>总进度</b><span>视频、音频、字幕与合并</span><small id="progressSummary">等待开始任务</small></div></div>
+          <div class="progress-summary-card">
+            <div class="progress-status-row">
+              <div class="progress-phase"><b>当前阶段</b><p id="phaseStatus">等待输入</p></div>
+              <div class="progress-subtitle"><b>字幕 / 台本</b><p id="subtitleStatus">等待</p></div>
+              <div class="progress-merge"><b>音视频合并</b><p id="mergeStatus">等待</p></div>
+            </div>
+            <div class="metrics" aria-label="任务运行指标">
+              <span id="speedText"><b>速度</b><em>-</em></span>
+              <span id="etaText"><b>剩余</b><em>-</em></span>
+              <span id="chunksText"><b>分片</b><em>0 / 0</em></span>
+              <span id="retryText"><b>重试</b><em>0</em></span>
+              <span id="videoSizeText"><b>视频</b><em>-</em></span>
+              <span id="transcriptSizeText"><b>台本</b><em>-</em></span>
+            </div>
+          </div>
+        </section>
+        <section class="log-panel">
+          <div class="rail-heading"><div><h2>事件日志</h2><p>最新状态与任务事件</p></div><span class="event-count" id="eventCount">0 条</span></div>
+          <div class="event-region"><div class="event-list" id="eventList"><div class="empty-state compact">暂无任务事件</div></div></div>
+          <div class="log-foot"><span><i></i>本地任务流</span><b>实时更新</b></div>
+        </section>
+        <section class="checkpoint-panel">
+          <div class="panel-head"><div><h2>工作流程</h2><p>系统、登录、解析、输出</p></div><span class="checkpoint-summary" id="checkpointSummary">0 / 0</span></div>
+          <div class="checkpoint-progress"><span id="checkpointMeter"></span></div>
+          <div class="checkpoint-list" id="checkpointList"></div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <div class="statusbar-primary"><span class="status-ready"><i></i>服务就绪</span><span class="status-divider" aria-hidden="true"></span><span id="statusbarText">等待新任务</span></div>
+      <div class="statusbar-secondary"><span id="statusbarChecks">0 / 0 检查点</span><span class="local-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-3.6 7-10V5l-7-2-7 2v6c0 6.4 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></svg>仅监听 127.0.0.1</span></div>
+    </footer>
+  </div>
+
+  <dialog class="login-dialog" id="loginDialog" aria-labelledby="loginDialogTitle">
+    <div class="login-dialog-card">
+      <div class="dialog-head"><div class="dialog-identity"><span class="dialog-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4v-3a4 4 0 0 1 4-4Z"/><path d="m8 3 3 3m5-3-3 3"/></svg></span><div><h2 id="loginDialogTitle">扫码登录</h2><p>凭据仅用于本机 B站登录验证</p></div></div><button class="dialog-close" id="loginDialogClose" type="button" aria-label="关闭登录窗口"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div class="login-pane-wrap">
+        <div class="tab-pane active" id="tab-qr"><div class="qr-network-row"><label class="field"><span>登录网络</span><select id="qrNetworkMode"><option value="system">跟随系统（推荐）</option><option value="direct">强制直连</option><option value="proxy">自定义 HTTP 代理</option></select></label><label class="field" id="qrProxyField" hidden><span>代理地址</span><input id="qrProxyUrl" placeholder="http://127.0.0.1:7890" autocomplete="off" /></label></div><button class="secondary full" id="qrStartBtn" type="button">获取 B站官方二维码</button><div class="qr-box" id="qrBox"><span>点击获取官方二维码</span></div><p class="hint" id="qrStatus" aria-live="polite">扫码期间请保持网络路径不变。</p></div>
+        <div class="tab-pane" id="tab-password"><label class="field"><span>账号</span><input id="usernameInput" autocomplete="username" placeholder="手机号 / 邮箱 / 用户名"></label><label class="field password-field"><span>密码</span><input id="passwordInput" type="password" autocomplete="current-password"><button id="showPasswordBtn" type="button">显示</button></label><div class="mini-grid"><label class="field"><span>验证码</span><input id="captchaInput" placeholder="需要时填写"></label><label class="field"><span>短信码</span><input id="smsInput" placeholder="需要时填写"></label></div><button class="secondary full" id="passwordLoginBtn" type="button">验证账号密码</button><p class="hint" id="passwordStatus">密码仅用于本次验证，不会明文保存。</p></div>
+        <div class="tab-pane" id="tab-browser"><p class="hint">仅在主动操作后读取 bilibili.com 登录状态。</p><select id="browserSelect" class="select-standalone"><option value="auto">自动识别</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="firefox">Firefox</option><option value="safari">Safari</option></select><button class="secondary full" id="browserImportBtn" type="button">从本机浏览器导入</button></div>
+        <div class="tab-pane" id="tab-manual"><textarea id="manualCookie" class="cookie-text" placeholder="粘贴 bilibili.com Cookie"></textarea><button class="secondary full" id="manualCookieBtn" type="button">验证 Cookie</button></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/assets/vendor/qrcode.min.js?v=1.0.0"></script>
+  <script type="module" src="/assets/app.js?v=20260710-native-range2"></script>
+</body>
+</html>

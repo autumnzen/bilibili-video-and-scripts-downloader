@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+  <Bundle Name="Bilibili Video and Scripts Downloader" Version="$(var.ProductVersion)" Manufacturer="Local Desktop Tools" UpgradeCode="BD982B55-03A7-4F5C-A6E9-2F118327A860">
+    <BootstrapperApplication><bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" /></BootstrapperApplication>
+    <Chain><MsiPackage SourceFile="$(var.ProductMsi)" /></Chain>
+  </Bundle>
+</Wix>
+
