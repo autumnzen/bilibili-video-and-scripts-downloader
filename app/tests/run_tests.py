@@ -5,6 +5,9 @@ import test_app_smoke
 
 def main() -> int:
     tests = [
+        test_app_smoke.test_web_state_parser_and_image_urls_are_resilient,
+        test_app_smoke.test_ugc_metadata_falls_back_to_web_state_when_api_is_rejected,
+        test_app_smoke.test_pgc_metadata_falls_back_to_web_state_when_api_is_rejected,
         test_app_smoke.test_output_directory_requires_explicit_creation_and_rejects_file_paths,
         test_app_smoke.test_task_submission_rejects_unconfirmed_missing_output_directory,
         test_app_smoke.test_password_login_never_succeeds_with_plain_password,

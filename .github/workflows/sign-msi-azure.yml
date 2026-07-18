@@ -6,11 +6,11 @@ on:
       release_tag:
         description: GitHub Release tag containing the unsigned MSI
         required: true
-        default: v1.0.1
+        default: v1.0.2
       asset_name:
         description: Exact MSI asset name
         required: true
-        default: Bilibili Video and Scripts Downloader-1.0.1-x64.msi
+        default: Bilibili Video and Scripts Downloader-1.0.2-x64.msi
 
 permissions:
   contents: write
