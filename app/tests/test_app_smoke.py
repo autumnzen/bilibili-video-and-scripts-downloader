@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import importlib
 import http.cookiejar
@@ -16,7 +16,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from app.backend.bilibili import BilibiliClient, CookieStore, LoginProvider, QrSession  # noqa: E402
+from app.backend.bilibili import (  # noqa: E402
+    BilibiliClient,
+    BilibiliError,
+    CookieStore,
+    LoginProvider,
+    QrSession,
+    extract_assigned_json,
+    normalize_image_url,
+)
 from app.backend.downloader import RangeDownloader, detect_ffmpeg, run_ffmpeg_merge  # noqa: E402
 from app.backend.events import EventBus  # noqa: E402
 from app.backend.models import LoginState, StreamPlan, TaskState  # noqa: E402
@@ -63,6 +71,40 @@ class JsonHandler(BaseHTTPRequestHandler):
         pass
 
 
+def test_web_state_parser_and_image_urls_are_resilient():
+    html = '<script>window.__INITIAL_STATE__={"videoData":{"title":"brace } in string","pages":[{"cid":1}]}};</script>'
+    state = extract_assigned_json(html, "window.__INITIAL_STATE__")
+    assert state and state["videoData"]["pages"][0]["cid"] == 1
+    assert normalize_image_url("//i0.hdslb.com/a.jpg") == "https://i0.hdslb.com/a.jpg"
+    assert normalize_image_url("http://i0.hdslb.com/a.jpg") == "https://i0.hdslb.com/a.jpg"
+
+
+def test_ugc_metadata_falls_back_to_web_state_when_api_is_rejected():
+    client = BilibiliClient(proxies={})
+    client.get_json = lambda *_args, **_kwargs: (_ for _ in ()).throw(BilibiliError("HTTP 412"))
+    client.web_initial_state = lambda _url: {
+        "videoData": {
+            "bvid": "BV1xx411c7mD",
+            "aid": 1,
+            "title": "????",
+            "pages": [{"page": 1, "part": "P1", "cid": 2, "duration": 3}],
+        }
+    }
+    view = client.video_view("BV1xx411c7mD")
+    assert view["title"] == "????" and view["pages"][0]["cid"] == 2
+
+
+def test_pgc_metadata_falls_back_to_web_state_when_api_is_rejected():
+    client = BilibiliClient(proxies={})
+    client.get_json = lambda *_args, **_kwargs: (_ for _ in ()).throw(BilibiliError("HTTP 412"))
+    client.web_initial_state = lambda _url: {
+        "mediaInfo": {"title": "????"},
+        "epList": [{"id": 9, "cid": 8, "title": "1"}],
+    }
+    view = client.pgc_season_info("ep", "9")
+    assert view["title"] == "????" and view["episodes"][0]["cid"] == 8
+
+
 def test_password_login_never_succeeds_with_plain_password():
     with tempfile.TemporaryDirectory() as tmp:
         provider = LoginProvider(CookieStore(Path(tmp) / "cookies.json"))
@@ -96,7 +138,7 @@ def test_task_submission_rejects_unconfirmed_missing_output_directory():
         try:
             manager.create_download_task({"url": "https://www.bilibili.com/video/BV1xx411c7mD", "settings": {"output_dir": str(missing)}})
         except ValueError as exc:
-            assert "目录不存在" in str(exc)
+            assert "?????" in str(exc)
         else:
             raise AssertionError("missing output directory must block task submission")
         assert not missing.exists()
@@ -109,7 +151,7 @@ def test_invalid_manual_cookie_does_not_overwrite_saved_login():
         store = CookieStore(path)
         provider = LoginProvider(store)
         original_nav = BilibiliClient.nav
-        BilibiliClient.nav = lambda _client: LoginState(status="logged_out", is_login=False, message="账号未登录")
+        BilibiliClient.nav = lambda _client: LoginState(status="logged_out", is_login=False, message="?????")
         try:
             state = provider.manual_cookie("SESSDATA=invalid")
         finally:
@@ -160,14 +202,14 @@ def test_bilibili_get_text_retries_transient_url_error():
 def test_nav_minus_101_means_reachable_but_logged_out():
     client = BilibiliClient()
     original = client.get_json
-    client.get_json = lambda *_args, **_kwargs: {"code": -101, "message": "账号未登录", "data": {}}
+    client.get_json = lambda *_args, **_kwargs: {"code": -101, "message": "?????", "data": {}}
     try:
         state = client.nav()
     finally:
         client.get_json = original
     assert state.status == "logged_out"
     assert state.is_login is False
-    assert state.message == "账号未登录"
+    assert state.message == "?????"
 
 
 def test_nav_maps_bilibili_profile_avatar():
@@ -180,7 +222,7 @@ def test_nav_maps_bilibili_profile_avatar():
             "uname": "autumnzen",
             "mid": 172821868,
             "face": "https://i0.hdslb.com/bfs/face/example.jpg",
-            "vip_label": {"text": "年度大会员"},
+            "vip_label": {"text": "?????"},
         },
     }
     try:
@@ -218,7 +260,7 @@ def test_qr_preflight_accepts_minus_101_and_generates_official_qr():
 
         def fake_get_json(_client, url, **_kwargs):
             if url.endswith("/x/web-interface/nav"):
-                return {"code": -101, "message": "账号未登录", "data": {}}
+                return {"code": -101, "message": "?????", "data": {}}
             parsed = urllib.parse.urlparse(url)
             if parsed.path.endswith("/x/passport-login/web/qrcode/generate"):
                 assert urllib.parse.parse_qs(parsed.query)["source"] == ["main-fe-header"]
@@ -251,13 +293,13 @@ def test_qr_success_code_zero_is_not_treated_as_failure():
             self.save_calls += 1
             assert "SESSDATA=session" in cookie
             assert proxies == {}
-            assert network_label == "直连"
+            assert network_label == "??"
             return LoginState(status="logged_in", is_login=True, login_method=method, nickname="tester")
 
     jar = http.cookiejar.CookieJar()
     store = FakeStore()
     provider = LoginProvider(store)
-    provider.qr_sessions["key"] = QrSession("key", "https://example.test", 9999999999, jar, {}, "直连")
+    provider.qr_sessions["key"] = QrSession("key", "https://example.test", 9999999999, jar, {}, "??")
     original = BilibiliClient.get_json
     BilibiliClient.get_json = lambda *_args, **_kwargs: {
         "code": 0,
@@ -289,18 +331,18 @@ def test_cookie_store_reuses_qr_network_for_validation():
 
         def fake_nav(client):
             seen.append(client.proxies)
-            return LoginState(status="logged_in", is_login=True, nickname="tester", uid="1", message="登录态有效")
+            return LoginState(status="logged_in", is_login=True, nickname="tester", uid="1", message="?????")
 
         BilibiliClient.nav = fake_nav
         try:
-            saved = store.save_cookie("SESSDATA=session", "qr", proxies, "测试代理")
+            saved = store.save_cookie("SESSDATA=session", "qr", proxies, "????")
             loaded = store.load_state()
         finally:
             BilibiliClient.nav = original
         payload = json.loads(path.read_text(encoding="utf-8"))
         assert saved.is_login and loaded.is_login
         assert seen == [proxies, proxies]
-        assert payload["network"] == "测试代理"
+        assert payload["network"] == "????"
         assert payload["last_state"]["is_login"] is True
 
 
@@ -314,20 +356,20 @@ def test_cookie_validation_falls_back_from_stale_proxy_to_direct():
 
         def route_aware_nav(client):
             if client.proxies:
-                return LoginState(status="failed", message="代理 TLS 握手超时")
-            return LoginState(status="logged_in", is_login=True, nickname="fallback", message="登录态有效")
+                return LoginState(status="failed", message="?? TLS ????")
+            return LoginState(status="logged_in", is_login=True, nickname="fallback", message="?????")
 
         BilibiliClient.nav = route_aware_nav
         urllib.request.getproxies = lambda: {}
         try:
-            state = store.save_cookie("SESSDATA=session", "qr", stale_proxy, "旧代理")
+            state = store.save_cookie("SESSDATA=session", "qr", stale_proxy, "???")
         finally:
             BilibiliClient.nav = original_nav
             urllib.request.getproxies = original_getproxies
         payload = json.loads(path.read_text(encoding="utf-8"))
         assert state.is_login is True
         assert payload["proxies"] == {}
-        assert payload["verification_routes"] == ["旧代理", "当前系统直连"]
+        assert payload["verification_routes"] == ["???", "??????"]
 
 
 def test_cookie_storage_checkpoint_does_not_repeat_network_error():
@@ -349,7 +391,7 @@ def test_cookie_storage_checkpoint_does_not_repeat_network_error():
         assert info["has_cookie"] is True
         assert info["verified"] is False
         assert "handshake" not in info["message"]
-        assert "已保存" in info["message"]
+        assert "???" in info["message"]
 
 
 def test_saved_login_route_is_passed_to_ytdlp():
@@ -357,7 +399,7 @@ def test_saved_login_route_is_passed_to_ytdlp():
         cookie_path = Path(tmp) / "cookies.json"
         proxy_url = "http://127.0.0.1:7890"
         cookie_path.write_text(
-            json.dumps({"cookie": "SESSDATA=session", "network": "测试代理", "proxies": {"https": proxy_url}}),
+            json.dumps({"cookie": "SESSDATA=session", "network": "????", "proxies": {"https": proxy_url}}),
             encoding="utf-8",
         )
         store = CookieStore(cookie_path)
@@ -388,12 +430,12 @@ def test_saved_login_route_is_passed_to_ytdlp():
 def test_qr_cookie_without_valid_nav_is_not_reported_as_logged_in():
     class UnverifiedStore:
         def save_cookie(self, *_args, **_kwargs):
-            return LoginState(status="failed", is_login=False, message="登录态验证网络失败")
+            return LoginState(status="failed", is_login=False, message="?????????")
 
     jar = http.cookiejar.CookieJar()
     jar.set_cookie(http.cookiejar.Cookie(0, "SESSDATA", "session", None, False, ".bilibili.com", True, True, "/", True, False, None, True, None, None, {}, False))
     provider = LoginProvider(UnverifiedStore())
-    provider.qr_sessions["unverified"] = QrSession("unverified", "https://example.test", 9999999999, jar, {}, "直连")
+    provider.qr_sessions["unverified"] = QrSession("unverified", "https://example.test", 9999999999, jar, {}, "??")
     original = BilibiliClient.get_json
     BilibiliClient.get_json = lambda *_args, **_kwargs: {"code": 0, "data": {"code": 0, "message": ""}}
     try:
@@ -402,7 +444,7 @@ def test_qr_cookie_without_valid_nav_is_not_reported_as_logged_in():
         BilibiliClient.get_json = original
     assert result["status"] == "success_unverified"
     assert result["login"]["is_login"] is False
-    assert "验证未通过" in result["message"]
+    assert "?????" in result["message"]
 
 
 def test_qr_session_keeps_the_selected_proxy_route():
@@ -425,23 +467,23 @@ def test_qr_session_keeps_the_selected_proxy_route():
             "http": "http://127.0.0.1:7890",
             "https": "http://127.0.0.1:7890",
         }
-        return {"code": 0, "data": {"code": 86101, "message": "未扫码"}}
+        return {"code": 0, "data": {"code": 86101, "message": "???"}}
 
     BilibiliClient.get_json = fake_get_json
-    BilibiliClient.nav = lambda _client: LoginState(status="logged_out", is_login=False, message="未登录")
+    BilibiliClient.nav = lambda _client: LoginState(status="logged_out", is_login=False, message="???")
     try:
         started = provider.start_qr("proxy", "http://127.0.0.1:7890")
         polled = provider.poll_qr("route-key")
     finally:
         BilibiliClient.get_json = original
         BilibiliClient.nav = original_nav
-    assert started["network"] == "自定义代理 127.0.0.1:7890"
+    assert started["network"] == "????? 127.0.0.1:7890"
     assert polled["status"] == "waiting_scan"
     assert polled["network"] == started["network"]
     try:
         provider.resolve_proxies("proxy", "http://user:secret@127.0.0.1:7890")
     except Exception as exc:
-        assert "账号密码" in str(exc)
+        assert "????" in str(exc)
     else:
         raise AssertionError("credential-bearing proxy URLs must be rejected")
 
@@ -471,7 +513,7 @@ def test_qr_start_requires_both_login_hosts_to_be_reachable():
             try:
                 provider.start_qr("direct")
             except Exception as exc:
-                assert "登录网络预检失败" in str(exc)
+                assert "????????" in str(exc)
                 assert "api.bilibili.com" in str(exc)
             else:
                 raise AssertionError("unreachable login API must stop QR generation")
@@ -484,12 +526,12 @@ def test_ytdlp_transcript_generation():
     with tempfile.TemporaryDirectory() as tmp:
         subtitles = Path(tmp)
         (subtitles / "demo.zh-CN.srt").write_text(
-            "1\n00:00:00,000 --> 00:00:01,200\n第一句\n\n2\n00:00:01,200 --> 00:00:03,000\n第二句\n",
+            "1\n00:00:00,000 --> 00:00:01,200\n???\n\n2\n00:00:01,200 --> 00:00:03,000\n???\n",
             encoding="utf-8",
         )
-        outputs = YtDlpEngine.generate_transcript(subtitles, "演示视频")
-        assert Path(outputs["transcript_txt"]).read_text(encoding="utf-8") == "第一句\n第二句\n"
-        assert "`00:00:00.000` 第一句" in Path(outputs["transcript_md"]).read_text(encoding="utf-8")
+        outputs = YtDlpEngine.generate_transcript(subtitles, "????")
+        assert Path(outputs["transcript_txt"]).read_text(encoding="utf-8") == "???\n???\n"
+        assert "`00:00:00.000` ???" in Path(outputs["transcript_md"]).read_text(encoding="utf-8")
 
 
 def test_ytdlp_is_bundled_and_verified():
@@ -721,7 +763,7 @@ def test_bilibili_api_download_fallback_writes_media():
             assert outputs[0].read_bytes() == RangeHandler.data
             assert task.media_sizes["video_bytes"] == len(RangeHandler.data)
             assert task.chunks_done == task.chunks_total and task.chunks_total > 0
-            assert any("正在下载视频流" in event.stage for event in task.events)
+            assert any("???????" in event.stage for event in task.events)
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -741,17 +783,17 @@ def test_bilibili_api_parses_pgc_episode_metadata():
             return {
                 "code": 0,
                 "result": {
-                    "title": "盗梦空间",
+                    "title": "????",
                     "cover": "https://i0.hdslb.com/bfs/bangumi/cover.jpg",
-                    "up_info": {"uname": "电影"},
+                    "up_info": {"uname": "??"},
                     "episodes": [
                         {
                             "id": 289217,
                             "aid": 285026,
                             "cid": 482721,
                             "bvid": "",
-                            "title": "正片",
-                            "long_title": "正片",
+                            "title": "??",
+                            "long_title": "??",
                             "duration": 8880000,
                             "cover": "https://i0.hdslb.com/bfs/bangumi/ep.jpg",
                         }
@@ -780,7 +822,7 @@ def test_bilibili_api_parses_pgc_episode_metadata():
         BilibiliClient.get_json = original_get_json
 
     assert video.content_type == "pgc"
-    assert video.title == "盗梦空间"
+    assert video.title == "????"
     assert video.bvid == "EP289217"
     assert video.duration == 8880
     assert video.source_url.endswith("/ep289217")
@@ -797,13 +839,13 @@ def test_bilibili_api_download_fallback_uses_pgc_playurl_for_episode():
             manager = TaskManager(CookieStore(root / "cookies.json"), EventBus())
             dirs = manager._make_dirs(root / "pgc")
             video = VideoInfo(
-                title="盗梦空间",
+                title="????",
                 bvid="EP289217",
                 aid=285026,
-                owner="电影",
+                owner="??",
                 cover="",
                 duration=8880,
-                pages=[VideoPage(page=1, part="正片", cid=482721, duration=8880)],
+                pages=[VideoPage(page=1, part="??", cid=482721, duration=8880)],
                 qualities=[{"quality": 80, "description": "1080P"}],
                 audio_count=0,
                 subtitle_count=0,
@@ -843,7 +885,7 @@ def test_bilibili_api_download_fallback_uses_pgc_playurl_for_episode():
                         ]
                     }
 
-            task = TaskState("pgc", "running", "盗梦空间", str(root), "none", False)
+            task = TaskState("pgc", "running", "????", str(root), "none", False)
             outputs = manager._download_via_bilibili_api(
                 FakeClient(),
                 "https://www.bilibili.com/bangumi/play/ep289217",
@@ -880,13 +922,13 @@ def test_server_parse_pgc_skips_ytdlp_bangumi_412():
     def fake_parse(self, url):
         calls["api"] += 1
         return VideoInfo(
-            title="盗梦空间",
+            title="????",
             bvid="EP289217",
             aid=285026,
-            owner="电影",
+            owner="??",
             cover="",
             duration=8880,
-            pages=[VideoPage(page=1, part="正片", cid=482721, duration=8880)],
+            pages=[VideoPage(page=1, part="??", cid=482721, duration=8880)],
             qualities=[{"quality": 80, "description": "1080P"}],
             audio_count=1,
             subtitle_count=0,
@@ -918,7 +960,7 @@ def test_download_task_uses_native_range_without_ytdlp_probe_or_download():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         manager = TaskManager(CookieStore(root / "cookies.json"), EventBus())
-        task = TaskState("native-task", "queued", "等待解析", str(root), "none", False)
+        task = TaskState("native-task", "queued", "????", str(root), "none", False)
         calls = {"api_parse": 0, "native_download": 0, "ytdlp_probe": 0, "ytdlp_download": 0}
         original_parse = BilibiliClient.parse_video
         original_download_native = TaskManager._download_via_bilibili_api
@@ -956,11 +998,11 @@ def test_download_task_uses_native_range_without_ytdlp_probe_or_download():
 
         def fail_probe(self, *_args, **_kwargs):
             calls["ytdlp_probe"] += 1
-            raise AssertionError("yt-dlp probe must not be used for B站 downloads")
+            raise AssertionError("yt-dlp probe must not be used for B? downloads")
 
         def fail_download(self, *_args, **_kwargs):
             calls["ytdlp_download"] += 1
-            raise AssertionError("yt-dlp download must not be used for B站 downloads")
+            raise AssertionError("yt-dlp download must not be used for B? downloads")
 
         BilibiliClient.parse_video = fake_parse
         TaskManager._download_via_bilibili_api = fake_native_download
@@ -1150,8 +1192,8 @@ def test_pgc_preview_stream_is_not_reported_as_full_downloadable():
         try:
             client.pgc_playurl_info(1, 2, 3, 16, "https://www.bilibili.com/bangumi/play/ep3")
         except Exception as exc:
-            assert "试看流" in str(exc)
-            assert "不会绕过平台权限限制" in str(exc)
+            assert "???" in str(exc)
+            assert "??????????" in str(exc)
         else:
             raise AssertionError("PGC preview streams must not be treated as complete downloadable media")
     finally:
@@ -1266,10 +1308,10 @@ def test_frontend_workbench_layout_and_controls_are_wired():
     assert ".event-list { min-height: 0; overflow: auto" in css
     assert ".event-region { min-height: 0" in css
     assert ".log-panel" in css and 'class="log-panel"' in html
-    assert "事件日志" in html and "任务日志" not in html
+    assert "????" in html and "????" not in html
     assert 'class="progress-summary-card"' in html and ".progress-summary-card" in css
     assert "total-meter" not in html
-    assert 'class="progress-details"' not in html and "视频流" not in html and "音频流" not in html
+    assert 'class="progress-details"' not in html and "???" not in html and "???" not in html
     assert "mask-composite: exclude" in css
     assert "bilibili-favicon.ico" in css
     assert (ROOT / "app" / "frontend" / "assets" / "bilibili-favicon.ico").stat().st_size > 1000
@@ -1289,12 +1331,12 @@ def test_frontend_workbench_layout_and_controls_are_wired():
     assert "@property --progress-angle" in css and "@keyframes ringSweep" in css
     assert "@property --log-border-angle" in css and "@property --log-progress-angle" in css and "@keyframes logBorderRun" in css
     assert "@property --flow-progress-angle" in css and "@keyframes flowBorderRun" in css
-    assert 'aria-label="任务运行指标"' in html
+    assert 'aria-label="??????"' in html
     assert 'id="videoSizeText"' in html and 'id="transcriptSizeText"' in html
     assert ".meta-grid { margin-top: auto; display: grid; grid-template-columns: repeat(3,minmax(0,1fr))" in css
-    assert "meta media-probe" not in javascript and "下载时嗅探" not in javascript
+    assert "meta media-probe" not in javascript and "?????" not in javascript
     assert ".metrics em" in css and "setMetric(" in javascript and "fmtSize(" in javascript
-    assert "后端仍返回旧 yt-dlp 引擎字段" in javascript and "旧后端进程" in javascript
+    assert "?????? yt-dlp ????" in javascript and "?????" in javascript
     assert 'aria-current="step"' in javascript
     assert "@media (max-width: 1080px)" in css
     assert "--row:${row + 1};--column:${column}" not in javascript
@@ -1302,7 +1344,7 @@ def test_frontend_workbench_layout_and_controls_are_wired():
     assert "state.video?.source_url" in javascript
     assert "grid-template-columns: repeat(5,minmax(0,1fr))" in css
     assert 'id="progressSummary"' in html and 'id="eventCount"' in html
-    for label in ("下载视频", "打开输出文件夹", "打开视频文件", "打开台本文件", "查看日志"):
+    for label in ("????", "???????", "??????", "??????", "????"):
         assert html.count(label) == 1
     assert "metadata</button>" not in html
     assert 'api("/api/task/open"' in javascript
@@ -1311,7 +1353,7 @@ def test_frontend_workbench_layout_and_controls_are_wired():
     assert "login.avatar_url" in javascript
     assert "coverUrl(video.cover)" in javascript
     assert "String(url).startsWith(\"//\")" in javascript
-    assert "登录可解锁高清" in javascript and "可能需要登录" not in javascript
+    assert "???????" in javascript and "??????" not in javascript
     assert 'class="secondary cancel-action" id="cancelBtn"' in html
     assert ".cancel-action:not(:disabled):hover" in css
     assert 'id="outputDirPicker"' in html and 'id="outputDirStatus"' in html
@@ -1321,7 +1363,7 @@ def test_frontend_workbench_layout_and_controls_are_wired():
     assert "grid-template-columns: minmax(0,.76fr) minmax(0,.76fr) minmax(280px,1.48fr)" in css
     assert ".directory-icon-action" in css and ".directory-icon-action.loading svg" in css
     assert ".directory-icon-action.is-default" in css and 'class="directory-label-row"' in html
-    assert 'aria-label="设为默认输出目录"' in html and 'aria-label="恢复系统默认目录"' in html
+    assert 'aria-label="????????"' in html and 'aria-label="????????"' in html
     assert "setIconLoading(" in javascript
     assert 'defaultButton.classList.toggle("is-default", isCustomDefault)' in javascript
     assert 'restoreButton.classList.toggle("is-default", isSystemDefault)' in javascript
