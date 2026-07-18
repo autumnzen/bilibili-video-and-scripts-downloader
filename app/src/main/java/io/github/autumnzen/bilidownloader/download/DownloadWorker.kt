@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -44,13 +45,18 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val downloadSubtitles = inputData.getBoolean(KEY_SUBTITLES, true)
         val generateTranscript = inputData.getBoolean(KEY_TRANSCRIPT, true)
         setForeground(foreground("准备下载", 0))
-        val taskDir = File(applicationContext.cacheDir, "tasks/$taskId").apply { mkdirs() }
+        val taskRoots = listOfNotNull(applicationContext.externalCacheDir, applicationContext.cacheDir)
+            .distinctBy(File::getAbsolutePath)
+            .map { File(it, "tasks").apply { mkdirs() } }
+        pruneInactiveTaskCaches(taskRoots, taskId)
+        val taskDir = File(taskRoots.first(), taskId).apply { mkdirs() }
         val options = DownloadOptions(
             outputTreeUri = outputTree,
             concurrency = inputData.getInt(KEY_CONCURRENCY, 4),
             chunkBytes = inputData.getLong(KEY_CHUNK_BYTES, 8L * 1024 * 1024),
         )
         return try {
+            ensureWorkingSpace(taskDir, videoBytes, audioBytes)
             val video = File(taskDir, "video.m4s")
             collectStream(taskId + "-video", StreamResource(videoUrl, videoBackups, videoBytes, "video/mp4", StreamKind.VIDEO, referer), video, options, 0, 72)
             val audio = audioUrl?.let {
@@ -60,18 +66,63 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             setForeground(foreground("正在合并音视频", 90))
             val merged = File(taskDir, "$title.mp4")
             PlatformMediaMerger().merge(video, audio, merged)
+            val outputBytes = merged.length()
+            video.delete()
+            audio?.delete()
             val resultUri = exportAndRecord(taskId, merged, outputTree, "$title.mp4", "video/mp4", "VIDEO")
             val transcriptBytes = if (downloadSubtitles && bvid != null && cid != null) {
                 processSubtitles(taskId, title, bvid, cid, outputTree, generateTranscript)
             } else 0L
             setProgress(workDataOf("stage" to "result", "percent" to 100, "message" to "任务完成", "result_uri" to resultUri))
-            Result.success(workDataOf("result_uri" to resultUri, "output_bytes" to merged.length(), "transcript_bytes" to transcriptBytes))
+            taskDir.deleteRecursively()
+            Result.success(workDataOf("result_uri" to resultUri, "output_bytes" to outputBytes, "transcript_bytes" to transcriptBytes))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
             Log.e(TAG, "Download task failed: ${error.message}", error)
-            failure(error.message ?: "下载任务失败")
+            val noSpace = error.message.orEmpty().contains("ENOSPC", ignoreCase = true) || error.message.orEmpty().contains("No space left", ignoreCase = true)
+            if (noSpace) taskDir.deleteRecursively()
+            failure(if (noSpace) "设备存储空间不足，已清理本次任务缓存。请释放空间或降低清晰度后重试" else error.message ?: "下载任务失败")
         }
+    }
+
+    private fun ensureWorkingSpace(directory: File, videoBytes: Long?, audioBytes: Long?) {
+        val mediaBytes = listOfNotNull(videoBytes, audioBytes).sum()
+        if (mediaBytes <= 0) return
+        val cachedBytes = directory.walkTopDown().filter(File::isFile).sumOf(File::length).coerceAtMost(mediaBytes)
+        val available = StatFs(directory.absolutePath).availableBytes
+        val required = requiredAdditionalWorkingBytes(mediaBytes, cachedBytes)
+        Log.i(TAG, "Storage preflight: media=$mediaBytes, cached=$cachedBytes, additional=$required, available=$available")
+        require(available >= required) {
+            "设备可用空间不足：本次还需约 ${humanBytes(required)}，当前可用 ${humanBytes(available)}。已排除可回收的历史任务缓存；请降低清晰度或释放空间"
+        }
+    }
+
+    private fun pruneInactiveTaskCaches(taskRoots: List<File>, currentTaskId: String) {
+        val activeTaskIds = runCatching {
+            val query = WorkQuery.Builder.fromStates(
+                listOf(WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED),
+            ).build()
+            WorkManager.getInstance(applicationContext).getWorkInfos(query).get()
+                .flatMap { info -> info.tags }
+                .filter { it.startsWith(TASK_CACHE_TAG_PREFIX) }
+                .mapTo(mutableSetOf()) { it.removePrefix(TASK_CACHE_TAG_PREFIX) }
+        }.getOrElse {
+            Log.w(TAG, "Unable to inspect active task caches", it)
+            return
+        }
+        taskRoots.forEach { root ->
+            root.listFiles()
+                ?.filter { it.name != currentTaskId && it.name !in activeTaskIds }
+                ?.forEach { stale ->
+                    if (!stale.deleteRecursively()) Log.w(TAG, "Unable to remove inactive task cache: ${stale.name}")
+                }
+        }
+    }
+
+    private fun humanBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+        else -> "%.0f MB".format(bytes / (1024.0 * 1024))
     }
 
     private suspend fun collectStream(taskId: String, resource: StreamResource, target: File, options: DownloadOptions, base: Int, weight: Int) {
@@ -198,9 +249,16 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val KEY_VIDEO_BACKUPS = "video_backups"; const val KEY_AUDIO_BACKUPS = "audio_backups"
         const val KEY_VIDEO_BYTES = "video_bytes"; const val KEY_AUDIO_BYTES = "audio_bytes"
         const val KEY_REFERER = "referer"
+        const val TASK_CACHE_TAG_PREFIX = "task-cache:"
         const val KEY_OUTPUT_TREE = "output_tree"; const val KEY_CONCURRENCY = "concurrency"; const val KEY_CHUNK_BYTES = "chunk_bytes"
         const val KEY_BVID = "bvid"; const val KEY_CID = "cid"; const val KEY_SUBTITLES = "subtitles"; const val KEY_TRANSCRIPT = "transcript"
         private const val CHANNEL = "download_tasks"; private const val NOTIFICATION_ID = 1001
         private const val TAG = "DownloadWorker"
     }
+}
+
+internal fun requiredAdditionalWorkingBytes(mediaBytes: Long, cachedBytes: Long = 0): Long {
+    val doubled = if (mediaBytes > Long.MAX_VALUE / 2) Long.MAX_VALUE else mediaBytes * 2
+    val peak = (doubled + 128L * 1024 * 1024).coerceAtLeast(doubled)
+    return (peak - cachedBytes.coerceIn(0, mediaBytes)).coerceAtLeast(128L * 1024 * 1024)
 }

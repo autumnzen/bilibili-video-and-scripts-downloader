@@ -252,7 +252,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         when (val result = container.resolver.resolve(input)) {
             is Outcome.Success -> _state.value = _state.value.copy(
                 video = result.value,
-                options = _state.value.options.copy(selectedEpisodeIndexes = setOf(result.value.episodes.firstOrNull()?.index ?: 1)),
+                options = _state.value.options.copy(
+                    qualityId = _state.value.options.qualityId?.takeIf { selected -> result.value.qualities.any { it.id == selected } },
+                    selectedEpisodeIndexes = setOf(result.value.episodes.firstOrNull()?.index ?: 1),
+                ),
                 isResolving = false,
                 progress = TaskProgress(status = TaskStatus.READY, stage = TaskStage.RESOLVE, message = "已获取视频信息"),
             )
@@ -321,7 +324,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val requests = inputs.map { input -> OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(input)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .addTag(batchName).build() }
+            .addTag(batchName)
+            .addTag(DownloadWorker.TASK_CACHE_TAG_PREFIX + input.getString(DownloadWorker.KEY_TASK_ID).orEmpty())
+            .build() }
         activeBatchName = batchName
         taskPreferences.edit().putString(KEY_ACTIVE_BATCH, batchName).apply()
         val manager = WorkManager.getInstance(getApplication())

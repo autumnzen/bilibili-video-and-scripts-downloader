@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.sync.Semaphore
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -31,6 +32,7 @@ class RangeDownloadEngine(private val client: OkHttpClient) : DownloadEngine {
                 val probe = probe(resource)
                 val total = resource.expectedBytes ?: probe.totalBytes
                 val ranges = if (options.resume && probe.supportsRanges && total != null) RangePlanner.plan(total, options.chunkBytes) else emptyList()
+                Log.i(TAG, "${resource.kind} download started: bytes=${total ?: -1}, ranges=${ranges.size}, mirrors=${resource.urls().size}")
                 if (ranges.isEmpty()) {
                     downloadSingle(taskId, resource, output, options.resume, total) { done, speed ->
                         trySend(progress(taskId, resource.kind, done, total, speed, 0, 0))
@@ -48,6 +50,7 @@ class RangeDownloadEngine(private val client: OkHttpClient) : DownloadEngine {
                 trySend(TaskProgress(taskId, if (paused) TaskStatus.PAUSED else TaskStatus.CANCELLED, stage(resource.kind), message = if (paused) "任务已暂停" else "任务已取消"))
                 close()
             } catch (e: Exception) {
+                Log.e(TAG, "${resource.kind} download failed: ${e.message}", e)
                 trySend(TaskProgress(taskId, TaskStatus.FAILED, stage(resource.kind), message = "下载失败：${e.message}", errorCode = "DOWNLOAD_ERROR"))
                 close(e)
             } finally {
@@ -173,8 +176,15 @@ class RangeDownloadEngine(private val client: OkHttpClient) : DownloadEngine {
 
     private fun combine(ranges: List<ByteRange>, chunksDir: File, output: File) {
         output.parentFile?.mkdirs()
-        FileOutputStream(output).use { sink -> ranges.forEach { chunkFile(chunksDir, it).inputStream().use { source -> source.copyTo(sink) } } }
+        FileOutputStream(output).use { sink ->
+            ranges.forEach { range ->
+                val chunk = chunkFile(chunksDir, range)
+                chunk.inputStream().use { source -> source.copyTo(sink) }
+                check(chunk.delete()) { "分片 ${range.index} 合并后无法释放" }
+            }
+        }
         require(output.length() == ranges.sumOf(ByteRange::size)) { "合并分片大小不匹配" }
+        chunksDir.delete()
     }
 
     private suspend fun ensureActiveTask(taskId: String) {
@@ -200,4 +210,6 @@ class RangeDownloadEngine(private val client: OkHttpClient) : DownloadEngine {
         val percent = total?.takeIf { it > 0 }?.let { ((done * 100) / it).toInt().coerceIn(0, 100) } ?: 0
         return TaskProgress(taskId, TaskStatus.DOWNLOADING, stage(kind), percent, done, total, speed, total?.let { (it - done).coerceAtLeast(0) / speed.coerceAtLeast(1) }, chunks, chunkTotal, message = "正在下载${label(kind)}")
     }
+
+    companion object { private const val TAG = "RangeDownloadEngine" }
 }

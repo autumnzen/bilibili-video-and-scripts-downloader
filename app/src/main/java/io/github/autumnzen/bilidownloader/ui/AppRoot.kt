@@ -294,12 +294,36 @@ private fun EmptyVideoState(loading: Boolean) {
 @Composable
 private fun DownloadPreferences(state: AppUiState, model: AppViewModel, onPickOutput: () -> Unit) = AppSection {
     var episodePickerOpen by remember { mutableStateOf(false) }
-    SectionHeader("下载设置", "自动最佳 · MP4 · 断点续传", Icons.Outlined.Tune)
+    var qualityPickerOpen by remember { mutableStateOf(false) }
+    val selectedQuality = state.video?.qualities?.firstOrNull { it.id == state.options.qualityId }
+    val qualityLabel = selectedQuality?.label ?: "自动最佳"
+    SectionHeader("下载设置", "$qualityLabel · MP4 · 断点续传", Icons.Outlined.Tune)
     Spacer(Modifier.height(14.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingChip("字幕", Icons.Outlined.Subtitles, state.options.downloadSubtitles) { model.setOptions(state.options.copy(downloadSubtitles = !state.options.downloadSubtitles)) }
         SettingChip("台本", Icons.Outlined.Description, state.options.generateTranscript) { model.setOptions(state.options.copy(generateTranscript = !state.options.generateTranscript)) }
         SettingChip("ASR", Icons.Outlined.GraphicEq, state.options.enableAsr) { model.setOptions(state.options.copy(enableAsr = !state.options.enableAsr)) }
+    }
+    Spacer(Modifier.height(14.dp))
+    Surface(
+        onClick = { qualityPickerOpen = true }, enabled = state.video != null,
+        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.HighQuality, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("视频清晰度", fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (selectedQuality == null) "自动选择当前账号可用的最佳画质" else "已选择 ${selectedQuality.label}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(qualityLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Outlined.ChevronRight, null)
+        }
     }
     if ((state.video?.episodes?.size ?: 0) > 1) {
         Spacer(Modifier.height(14.dp))
@@ -347,11 +371,62 @@ private fun DownloadPreferences(state: AppUiState, model: AppViewModel, onPickOu
             onConfirm = { model.setOptions(state.options.copy(selectedEpisodeIndexes = it)); episodePickerOpen = false },
         )
     }
+    if (qualityPickerOpen) {
+        QualityPickerDialog(
+            qualities = state.video?.qualities.orEmpty(), selectedId = state.options.qualityId,
+            onDismiss = { qualityPickerOpen = false },
+            onSelect = { model.setOptions(state.options.copy(qualityId = it)); qualityPickerOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun QualityPickerDialog(qualities: List<Quality>, selectedId: Int?, onDismiss: () -> Unit, onSelect: (Int?) -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("视频清晰度", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("实际画质以账号权限和片源为准", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭") }
+                }
+                LazyColumn(Modifier.heightIn(max = 460.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                    item(key = "auto") {
+                        QualityChoice("自动最佳", "优先选择当前可用的最高画质", selectedId == null) { onSelect(null) }
+                    }
+                    items(qualities.size, key = { qualities[it].id }) { index ->
+                        val quality = qualities[index]
+                        QualityChoice(quality.label, quality.codec?.takeIf(String::isNotBlank) ?: "B站返回的可用画质", selectedId == quality.id) { onSelect(quality.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityChoice(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
 private fun EpisodePickerDialog(episodes: List<Episode>, selected: Set<Int>, onDismiss: () -> Unit, onConfirm: (Set<Int>) -> Unit) {
     var draft by remember(episodes, selected) { mutableStateOf(selected.ifEmpty { setOf(episodes.firstOrNull()?.index ?: 1) }) }
+    val allSelected = episodes.isNotEmpty() && draft.size == episodes.size
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.fillMaxWidth().fillMaxHeight(0.82f).padding(horizontal = 14.dp),
@@ -362,9 +437,16 @@ private fun EpisodePickerDialog(episodes: List<Episode>, selected: Set<Int>, onD
                     Column(Modifier.weight(1f)) { Text("选择分 P", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("将按列表顺序依次下载", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭") }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(onClick = { draft = episodes.map(Episode::index).toSet() }, Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("全选") }
-                    OutlinedButton(onClick = { draft = setOf(episodes.first().index) }, Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("仅第一集") }
+                FilledTonalButton(
+                    onClick = { draft = toggleAllEpisodes(episodes.map(Episode::index).toSet(), draft) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (allSelected) "取消全选" else "全选全部 ${episodes.size} 集", fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text("已选 ${draft.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(10.dp))
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -373,21 +455,27 @@ private fun EpisodePickerDialog(episodes: List<Episode>, selected: Set<Int>, onD
                         val checked = episode.index in draft
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
-                                draft = if (checked) (draft - episode.index).ifEmpty { setOf(episode.index) } else draft + episode.index
+                                draft = if (checked) draft - episode.index else draft + episode.index
                             }.background(if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent).padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked, onCheckedChange = { value -> draft = if (value) draft + episode.index else (draft - episode.index).ifEmpty { setOf(episode.index) } })
+                            Checkbox(checked, onCheckedChange = { value -> draft = if (value) draft + episode.index else draft - episode.index })
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) { Text("P${episode.index}  ${episode.title}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis); if (episode.durationSeconds > 0) Text(formatDuration(episode.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }
-                Button(onClick = { onConfirm(draft) }, Modifier.fillMaxWidth().padding(20.dp).height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("下载所选 ${draft.size} 集", fontWeight = FontWeight.Bold) }
+                Button(
+                    onClick = { onConfirm(draft) }, enabled = draft.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().padding(20.dp).height(52.dp), shape = RoundedCornerShape(14.dp),
+                ) { Text(if (draft.isEmpty()) "请至少选择一集" else "下载所选 ${draft.size} 集", fontWeight = FontWeight.Bold) }
             }
         }
     }
 }
+
+internal fun toggleAllEpisodes(allEpisodeIds: Set<Int>, selectedIds: Set<Int>): Set<Int> =
+    if (allEpisodeIds.isNotEmpty() && selectedIds.containsAll(allEpisodeIds)) emptySet() else allEpisodeIds
 
 @Composable
 private fun CompactProgress(progress: TaskProgress, model: AppViewModel) = AppSection(active = progress.status in setOf(TaskStatus.DOWNLOADING, TaskStatus.MERGING, TaskStatus.SUBTITLES, TaskStatus.TRANSCRIPT)) {
