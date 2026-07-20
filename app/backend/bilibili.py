@@ -19,7 +19,7 @@ from .safe import protect_secret, read_json, redact_cookie, unprotect_secret, wr
 from .ytdlp import detect_ytdlp
 
 
-URL_RE = re.compile(r"https?://[^\s????<>\"']+", re.IGNORECASE)
+URL_RE = re.compile(r"https?://[^\s，。；、<>\"']+", re.IGNORECASE)
 BV_RE = re.compile(r"BV[a-zA-Z0-9]{10}")
 AV_RE = re.compile(r"(?:^|[^a-zA-Z0-9])(av\d+)(?:[^a-zA-Z0-9]|$)", re.IGNORECASE)
 EP_RE = re.compile(r"(?:^|[/\s])ep(\d+)(?:\D|$)", re.IGNORECASE)
@@ -122,9 +122,9 @@ def current_system_proxies() -> dict[str, str]:
 
 def describe_proxies(proxies: dict[str, str]) -> str:
     if not proxies:
-        return "??"
+        return "直连"
     parsed = urllib.parse.urlparse(proxies.get("https") or proxies.get("http") or "")
-    return f"?? {parsed.hostname or '???'}:{parsed.port or 80}"
+    return f"代理 {parsed.hostname or '已配置'}:{parsed.port or 80}"
 
 
 class BilibiliClient:
@@ -168,12 +168,12 @@ class BilibiliClient:
     def network_error(self, reason: Any) -> str:
         if self.proxies:
             return (
-                "?????????? VPN/???????????????????????????"
-                f"?????{reason}"
+                "代理连接失败，请确认 VPN/代理仍在运行，并保持获取二维码与扫码确认期间网络不变。"
+                f"底层错误：{reason}"
             )
         return (
-            "?? B????????????????????? VPN ??????????"
-            f"?????? HTTP ????????{reason}"
+            "直连 B站登录服务失败。若当前网络无法直连，请保持 VPN 开启并选择系统代理，"
+            f"或配置可用的 HTTP 代理。底层错误：{reason}"
         )
 
     def get_bytes(self, url: str, referer: str | None = None, accept: str = "*/*") -> tuple[bytes, str, str]:
@@ -190,9 +190,9 @@ class BilibiliClient:
                 raise BilibiliError(f"HTTP {exc.code}: {detail}") from exc
             except urllib.error.URLError as exc:
                 if attempt >= self.retries:
-                    raise BilibiliError(f"{self.network_error(exc.reason)}???? {self.retries} ??") from exc
+                    raise BilibiliError(f"{self.network_error(exc.reason)}（已重试 {self.retries} 次）") from exc
                 time.sleep(0.4 * (2**attempt))
-        raise BilibiliError("??????")
+        raise BilibiliError("网络请求失败")
 
     def get_text(
         self,
@@ -214,9 +214,9 @@ class BilibiliClient:
                 raise BilibiliError(f"HTTP {exc.code}: {detail}") from exc
             except urllib.error.URLError as exc:
                 if attempt >= self.retries:
-                    raise BilibiliError(f"{self.network_error(exc.reason)}???? {self.retries} ??") from exc
+                    raise BilibiliError(f"{self.network_error(exc.reason)}（已重试 {self.retries} 次）") from exc
                 time.sleep(0.4 * (2**attempt))
-        raise BilibiliError("??????")
+        raise BilibiliError("网络请求失败")
 
     def get_json(
         self,
@@ -228,9 +228,9 @@ class BilibiliClient:
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise BilibiliError(f"?????? JSON?{text[:300]}") from exc
+            raise BilibiliError(f"接口返回不是 JSON：{text[:300]}") from exc
         if not isinstance(data, dict):
-            raise BilibiliError("????????")
+            raise BilibiliError("接口返回格式异常")
         return data
 
     def resolve_url(self, raw: str) -> str:
@@ -257,17 +257,17 @@ class BilibiliClient:
         code = int(data.get("code") or 0)
         if code == -101:
             state.status = "logged_out"
-            state.message = "?????"
+            state.message = "账号未登录"
             return state
         if code != 0:
             state.status = "failed"
-            state.message = data.get("message") or "???????"
+            state.message = data.get("message") or "登录态验证失败"
             return state
         body = data.get("data") or {}
         state.is_login = bool(body.get("isLogin"))
         if not state.is_login:
             state.status = "logged_out"
-            state.message = "?????? B????"
+            state.message = "未检测到有效 B站登录态"
             return state
         vip = body.get("vip_label") or {}
         state.status = "logged_in"
@@ -276,9 +276,9 @@ class BilibiliClient:
         state.avatar_url = normalize_image_url(body.get("face"))
         if not state.avatar_url and state.uid:
             state.avatar_url = self.account_avatar(state.uid)
-        state.vip_label = str(vip.get("text") or body.get("vipStatus") or "????")
+        state.vip_label = str(vip.get("text") or body.get("vipStatus") or "普通用户")
         state.login_time = time.strftime("%Y-%m-%d %H:%M:%S")
-        state.message = "?????"
+        state.message = "登录态有效"
         return state
 
     def account_avatar(self, uid: str) -> str:
@@ -308,13 +308,13 @@ class BilibiliClient:
         )
         state = extract_assigned_json(text, "window.__INITIAL_STATE__")
         if not state:
-            raise BilibiliError("?????????? __INITIAL_STATE__")
+            raise BilibiliError("页面中未找到 __INITIAL_STATE__")
         return state
 
     def video_view(self, video_ref: str) -> dict[str, Any]:
         video_id = extract_video_id(video_ref)
         if not video_id:
-            raise BilibiliError(f"???? BV/av ??{video_ref}")
+            raise BilibiliError(f"无法识别 BV/av 号：{video_ref}")
         if video_id.lower().startswith("av"):
             query = urllib.parse.urlencode({"aid": video_id[2:]})
         else:
@@ -322,13 +322,13 @@ class BilibiliClient:
         errors: list[str] = []
         try:
             data = self.get_json(f"https://api.bilibili.com/x/web-interface/view?{query}")
-            self.ensure_ok(data, "????")
+            self.ensure_ok(data, "视频信息")
             body = data.get("data")
             if isinstance(body, dict) and body.get("pages"):
                 return body
-            raise BilibiliError("????????? P ??")
+            raise BilibiliError("视频信息未包含 P 列表")
         except BilibiliError as exc:
-            errors.append(f"?????{exc}")
+            errors.append(f"接口：{exc}")
 
         web_url = f"https://www.bilibili.com/video/{video_id}"
         try:
@@ -336,10 +336,10 @@ class BilibiliClient:
             body = state.get("videoData") or state.get("videoInfo")
             if isinstance(body, dict) and body.get("pages"):
                 return body
-            raise BilibiliError("???????? videoData/pages")
+            raise BilibiliError("网页状态未包含 videoData/pages")
         except BilibiliError as exc:
-            errors.append(f"?????{exc}")
-        raise BilibiliError("?????????" + "?".join(errors))
+            errors.append(f"网页：{exc}")
+        raise BilibiliError("视频元数据解析失败：" + "；".join(errors))
 
     def player_info(self, bvid: str, cid: int, aid: int | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {"cid": cid, "bvid": bvid}
@@ -349,7 +349,7 @@ class BilibiliClient:
             "https://api.bilibili.com/x/player/v2?" + urllib.parse.urlencode(params),
             referer=f"https://www.bilibili.com/video/{bvid}",
         )
-        self.ensure_ok(data, "?????")
+        self.ensure_ok(data, "播放器信息")
         return data["data"]
 
     def playurl_info(self, bvid: str, cid: int, aid: int | None = None, qn: int | str = 80) -> dict[str, Any]:
@@ -360,7 +360,7 @@ class BilibiliClient:
             "https://api.bilibili.com/x/player/playurl?" + urllib.parse.urlencode(params),
             referer=f"https://www.bilibili.com/video/{bvid}",
         )
-        self.ensure_ok(data, "????")
+        self.ensure_ok(data, "视频信息")
         return data["data"]
 
     def x_player_playurl_info(
@@ -380,7 +380,7 @@ class BilibiliClient:
             "https://api.bilibili.com/x/player/playurl?" + urllib.parse.urlencode(params),
             referer=referer or (f"https://www.bilibili.com/video/{bvid}" if bvid else "https://www.bilibili.com/"),
         )
-        self.ensure_ok(data, "????")
+        self.ensure_ok(data, "播放地址")
         return data["data"]
 
     def pgc_season_info(self, kind: str, value: str) -> dict[str, Any]:
@@ -391,7 +391,7 @@ class BilibiliClient:
         elif kind == "md":
             params = {"media_id": value}
         else:
-            raise BilibiliError(f"???? PGC ???{kind}")
+            raise BilibiliError(f"不支持的 PGC 类型：{kind}")
         referer = f"https://www.bilibili.com/bangumi/play/{kind}{value}"
         errors: list[str] = []
         try:
@@ -399,24 +399,24 @@ class BilibiliClient:
                 "https://api.bilibili.com/pgc/view/web/season?" + urllib.parse.urlencode(params),
                 referer=referer,
             )
-            self.ensure_ok(data, "??/????")
+            self.ensure_ok(data, "番剧/影视信息")
             body = data.get("result") or data.get("data") or {}
             if isinstance(body, dict) and body.get("episodes"):
                 return body
-            raise BilibiliError("??/????????????")
+            raise BilibiliError("番剧/影视信息接口返回格式异常")
         except BilibiliError as exc:
-            errors.append(f"?????{exc}")
+            errors.append(f"接口：{exc}")
 
         try:
             state = self.web_initial_state(referer)
             media = state.get("mediaInfo") if isinstance(state.get("mediaInfo"), dict) else {}
             episodes = state.get("epList") or state.get("episodes") or []
             if not isinstance(episodes, list) or not episodes:
-                raise BilibiliError("????????????")
+                raise BilibiliError("网页状态未包含剧集列表")
             return {**media, "episodes": episodes}
         except BilibiliError as exc:
-            errors.append(f"?????{exc}")
-        raise BilibiliError("??/?????????" + "?".join(errors))
+            errors.append(f"网页：{exc}")
+        raise BilibiliError("番剧/影视信息解析失败：" + "；".join(errors))
 
     def pgc_playurl_info(
         self,
@@ -442,13 +442,13 @@ class BilibiliClient:
             "https://api.bilibili.com/pgc/player/web/playurl?" + urllib.parse.urlencode(params),
             referer=referer or (f"https://www.bilibili.com/bangumi/play/ep{ep_id}" if ep_id else "https://www.bilibili.com/"),
         )
-        self.ensure_ok(data, "??/??????")
+        self.ensure_ok(data, "番剧/影视播放地址")
         body = data.get("result") or data.get("data") or {}
         if not isinstance(body, dict):
-            raise BilibiliError("??/??????????????")
+            raise BilibiliError("番剧/影视播放地址接口返回格式异常")
         body = self.normalize_pgc_playurl_body(body)
         if body.get("is_drm") or body.get("drm_tech_type"):
-            raise BilibiliError("?????? DRM ????????????????????")
+            raise BilibiliError("该资源启用了 DRM 或版权保护，当前工具不能绕过平台限制下载")
         if bool(body.get("is_preview")) and not bool(body.get("has_paid")):
             v2_body = self.pgc_playurl_v2_info(params, referer or (f"https://www.bilibili.com/bangumi/play/ep{ep_id}" if ep_id else "https://www.bilibili.com/"))
             if v2_body and not (v2_body.get("is_drm") or v2_body.get("drm_tech_type")):
@@ -467,8 +467,8 @@ class BilibiliClient:
                     return fallback
         if bool(body.get("is_preview")) and not bool(body.get("has_paid")):
             raise BilibiliError(
-                "??????????????????????????"
-                "?????????????/?????????????????????????????????"
+                "该影视资源当前账号仅能获取试看流，无法下载完整正片。"
+                "请确认账号已购买、具备会员/版权权限，或改用可完整播放的公开视频；本工具不会绕过平台权限限制。"
             )
         return body
 
@@ -478,7 +478,7 @@ class BilibiliClient:
                 "https://api.bilibili.com/pgc/player/web/v2/playurl?" + urllib.parse.urlencode(params),
                 referer=referer,
             )
-            self.ensure_ok(data, "??/????????")
+            self.ensure_ok(data, "番剧/影视新版播放地址")
             body = data.get("result") or data.get("data") or {}
             if not isinstance(body, dict):
                 return None
@@ -562,7 +562,7 @@ class BilibiliClient:
             for idx, page in enumerate(view.get("pages") or [])
         ]
         if not pages:
-            raise BilibiliError("??????????? P ??")
+            raise BilibiliError("视频没有返回可解析的分 P 信息")
         first = pages[0]
         subtitles: list[dict[str, Any]] = []
         try:
@@ -579,7 +579,7 @@ class BilibiliClient:
             for q, d in zip(playurl.get("accept_quality") or [], playurl.get("accept_description") or [])
         ]
         if not qualities:
-            qualities = [{"quality": "best", "description": "???????????"}]
+            qualities = [{"quality": "best", "description": "自动最佳（下载时获取）"}]
         audio_count = len(((playurl.get("dash") or {}).get("audio")) or [])
         media_probe = self.add_transcript_probe(
             self.probe_media_from_playurl(playurl, f"https://www.bilibili.com/video/{bvid}", int(view.get("duration") or 0)),
@@ -615,7 +615,7 @@ class BilibiliClient:
         view = self.pgc_season_info(kind, value)
         episodes = [episode for episode in (view.get("episodes") or []) if isinstance(episode, dict)]
         if not episodes:
-            raise BilibiliError("??/????????????????")
+            raise BilibiliError("番剧/影视资源没有返回可下载的剧集信息")
         selected = episodes[0]
         if kind == "ep":
             selected = next(
@@ -651,7 +651,7 @@ class BilibiliClient:
                 "referer": f"https://www.bilibili.com/bangumi/play/ep{ep_id}" if ep_id else resolved_url,
             }
         if not pages:
-            raise BilibiliError("??/?????????? cid???????")
+            raise BilibiliError("番剧/影视资源没有返回有效 cid，无法继续下载")
 
         selected_ep_id = self._int_or_none(selected.get("id") or selected.get("ep_id") or selected.get("episode_id"))
         selected_aid = self._int_or_none(selected.get("aid") or selected.get("avid"))
@@ -667,12 +667,12 @@ class BilibiliClient:
             for q, d in zip(playurl.get("accept_quality") or [], playurl.get("accept_description") or [])
         ]
         if not qualities:
-            qualities = [{"quality": "best", "description": "???????????"}]
+            qualities = [{"quality": "best", "description": "自动最佳（下载时获取）"}]
 
         season_title = str(view.get("title") or view.get("season_title") or "")
         episode_title = str(selected.get("long_title") or selected.get("title") or "").strip()
         title = season_title or episode_title or f"EP{selected_ep_id or value}"
-        if season_title and episode_title and episode_title not in {"??", season_title}:
+        if season_title and episode_title and episode_title not in {"正片", season_title}:
             title = f"{season_title} - {episode_title}"
         bvid = str(selected.get("bvid") or f"EP{selected_ep_id or value}")
         owner = str(((view.get("up_info") or {}).get("uname")) or view.get("copyright_name") or view.get("type_name") or "")
@@ -830,7 +830,7 @@ class BilibiliClient:
     @staticmethod
     def ensure_ok(data: dict[str, Any], label: str) -> None:
         if data.get("code") != 0:
-            raise BilibiliError(f"{label}?????code={data.get('code')}, message={data.get('message') or data.get('msg')}")
+            raise BilibiliError(f"{label}接口失败：code={data.get('code')}, message={data.get('message') or data.get('msg')}")
 
 
 class CookieStore:
@@ -875,23 +875,23 @@ class CookieStore:
         if preferred_proxies is not None:
             add_route(dict(preferred_proxies), preferred_label or describe_proxies(preferred_proxies))
         system = current_system_proxies()
-        add_route(system, "??????" if system else "??????")
-        add_route({}, "??")
+        add_route(system, "当前系统代理" if system else "当前系统直连")
+        add_route({}, "直连")
 
         attempts: list[str] = []
-        last_state = LoginState(status="failed", message="????????????")
+        last_state = LoginState(status="failed", message="没有可用的登录态验证路径")
         for proxies, label in routes:
             state = BilibiliClient(cookie, timeout=10, proxies=proxies).nav()
             attempts.append(label)
             if state.is_login or state.status == "logged_out":
                 if state.is_login:
-                    state.message = f"??????{label}?"
+                    state.message = f"登录态有效（{label}）"
                 return state, proxies, label, attempts
             last_state = state
 
         last_state.message = (
-            f"??????????????{' ? '.join(attempts)}?"
-            f"?????{last_state.message}"
+            f"登录态验证网络失败，已尝试：{' → '.join(attempts)}。"
+            f"最后错误：{last_state.message}"
         )
         return last_state, None, "", attempts
 
@@ -924,7 +924,7 @@ class CookieStore:
         payload = read_json(self.path, {})
         cookie = self.load_cookie()
         if not cookie:
-            return LoginState(status="logged_out", message="??? Cookie")
+            return LoginState(status="logged_out", message="未保存 Cookie")
         proxies = payload.get("proxies") if isinstance(payload.get("proxies"), dict) else None
         network_label = str(payload.get("network") or "")
         state, verified_proxies, verified_label, attempts = self.verify_cookie(cookie, proxies, network_label)
@@ -948,24 +948,24 @@ class CookieStore:
             return LoginState(
                 status="unknown",
                 login_method=str(payload.get("method") or "cookie"),
-                message="???? Cookie???????????",
+                message="存在本地 Cookie，但尚未完成登录态验证",
             )
-        return LoginState(status="logged_out", message="??? Cookie")
+        return LoginState(status="logged_out", message="未保存 Cookie")
 
     def storage_info(self) -> dict[str, Any]:
         payload = read_json(self.path, {})
         cookie = self.load_cookie()
         if not cookie:
-            return {"has_cookie": False, "verified": False, "message": "??? Cookie"}
+            return {"has_cookie": False, "verified": False, "message": "未保存 Cookie"}
         cached = payload.get("last_state") if isinstance(payload.get("last_state"), dict) else {}
         verified = bool(cached.get("is_login"))
         method = str(payload.get("method") or "cookie")
-        saved_at = str(payload.get("saved_at") or "????")
-        status = "????" if verified else "??????????????"
+        saved_at = str(payload.get("saved_at") or "未知时间")
+        status = "验证有效" if verified else "已保存，当前未验证为有效登录"
         return {
             "has_cookie": True,
             "verified": verified,
-            "message": f"{status} ? {method} ? {saved_at}",
+            "message": f"{status} · {method} · {saved_at}",
         }
 
     def ytdlp_proxy(self) -> str | None:
@@ -994,22 +994,22 @@ class LoginProvider:
     def resolve_proxies(network_mode: str, proxy_url: str = "") -> tuple[dict[str, str], str]:
         mode = network_mode.strip().lower() or "system"
         if mode == "direct":
-            return {}, "??"
+            return {}, "直连"
         if mode == "proxy":
             parsed = urllib.parse.urlparse(proxy_url.strip())
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-                raise BilibiliError("?????????? http://127.0.0.1:?? ??? HTTP ??")
+                raise BilibiliError("代理地址无效，请填写 http://127.0.0.1:端口 格式的 HTTP 代理")
             if parsed.username or parsed.password:
-                raise BilibiliError("???????????????????????????? HTTP ????")
+                raise BilibiliError("为避免凭据出现在本地请求日志中，请使用不含账号密码的本机 HTTP 代理地址")
             proxies = {"http": proxy_url.strip(), "https": proxy_url.strip()}
-            return proxies, f"????? {parsed.hostname}:{parsed.port or 80}"
+            return proxies, f"自定义代理 {parsed.hostname}:{parsed.port or 80}"
         if mode != "system":
-            raise BilibiliError(f"?????????{network_mode}")
+            raise BilibiliError(f"不支持的网络模式：{network_mode}")
         proxies = current_system_proxies()
         if not proxies:
-            return {}, "???????????"
+            return {}, "跟随系统（当前为直连）"
         parsed = urllib.parse.urlparse(proxies.get("https") or proxies.get("http") or "")
-        return proxies, f"?????? {parsed.hostname or '???'}:{parsed.port or 80}"
+        return proxies, f"跟随系统代理 {parsed.hostname or '已配置'}:{parsed.port or 80}"
 
     def start_qr(self, network_mode: str = "system", proxy_url: str = "") -> dict[str, Any]:
         jar = http.cookiejar.CookieJar()
@@ -1018,18 +1018,18 @@ class LoginProvider:
         preflight = client.nav()
         if preflight.status == "failed":
             raise BilibiliError(
-                f"?????????{network_label}???????? api.bilibili.com?{preflight.message}"
+                f"登录网络预检失败（{network_label}）：无法稳定访问 api.bilibili.com。{preflight.message}"
             )
         data = client.get_json(
             "https://passport.bilibili.com/x/passport-login/web/qrcode/generate?source=main-fe-header",
             cookie_jar=jar,
         )
-        BilibiliClient.ensure_ok(data, "?????")
+        BilibiliClient.ensure_ok(data, "二维码登录")
         body = data.get("data") or {}
         key = str(body.get("qrcode_key") or "")
         qr_url = str(body.get("url") or "")
         if not key or not qr_url:
-            raise BilibiliError("?????????? qrcode_key ??? URL")
+            raise BilibiliError("二维码登录接口未返回 qrcode_key 或登录 URL")
         self.qr_sessions[key] = QrSession(
             qrcode_key=key,
             url=qr_url,
@@ -1053,7 +1053,7 @@ class LoginProvider:
 
     def _poll_qr_locked(self, qrcode_key: str) -> dict[str, Any]:
         if not qrcode_key:
-            raise BilibiliError("?? qrcode_key")
+            raise BilibiliError("缺少 qrcode_key")
         cached = self.qr_results.get(qrcode_key)
         if cached and time.time() - cached[0] < 60:
             return cached[1]
@@ -1062,7 +1062,7 @@ class LoginProvider:
             raise BilibiliError("QR session is missing; request a new QR code")
         if time.time() - session.created_at > 600:
             self.qr_sessions.pop(qrcode_key, None)
-            result = {"status": "expired", "message": "??????????????", "code": 86038}
+            result = {"status": "expired", "message": "二维码会话已超时，请重新获取", "code": 86038}
             self.qr_results[qrcode_key] = (time.time(), result)
             return result
         jar = session.cookie_jar
@@ -1089,12 +1089,12 @@ class LoginProvider:
         if status == "success":
             cookie = cookie_header_from_qr_result(body, jar)
             if not cookie:
-                raise BilibiliError("????????? Cookie")
+                raise BilibiliError("扫码成功但未获取到 Cookie")
             login = self.store.save_cookie(cookie, "qr", session.proxies, session.network_label)
             result["login"] = login.public()
             if not login.is_login:
                 result["status"] = "success_unverified"
-                result["message"] = f"???????? Cookie???????????{login.message}"
+                result["message"] = f"扫码已确认并获取 Cookie，但登录态验证未通过：{login.message}"
             self.qr_sessions.pop(qrcode_key, None)
             self.qr_results[qrcode_key] = (time.time(), result)
         elif status == "expired":
@@ -1104,15 +1104,15 @@ class LoginProvider:
 
     def manual_cookie(self, cookie: str) -> LoginState:
         if not cookie.strip():
-            return LoginState(status="failed", message="Cookie ????")
+            return LoginState(status="failed", message="Cookie 不能为空")
         return self.store.save_cookie(cookie.strip(), "manual_cookie", require_login=True)
 
     def password_login(self, username: str, password: str, captcha: str = "", sms_code: str = "") -> dict[str, Any]:
         if not username or not password:
-            return {"status": "failed", "message": "????????"}
+            return {"status": "failed", "message": "请输入账号和密码"}
         return {
             "status": "requires_verification",
-            "message": "B???????????? Geetest?????????????????????????????????????????????? Cookie?",
+            "message": "B站账号密码登录通常会触发 Geetest、短信或风控验证。当前版本已保留安全交互入口，但不会绕过官方验证流程；建议优先使用扫码登录或 Cookie。",
             "next": ["captcha", "sms", "manual_cookie", "qr"],
         }
 
@@ -1122,10 +1122,10 @@ class LoginProvider:
         if selected == "auto":
             selected = "edge"
         if selected not in supported:
-            return {"status": "failed", "browser": browser, "message": f"????????{browser}"}
+            return {"status": "failed", "browser": browser, "message": f"不支持的浏览器：{browser}"}
         ytdlp = detect_ytdlp()
         if not ytdlp.get("available"):
-            return {"status": "failed", "browser": selected, "message": "???? yt-dlp?????????? Cookie"}
+            return {"status": "failed", "browser": selected, "message": "未检测到 yt-dlp，无法安全导入浏览器 Cookie"}
         temp_path = self.store.path.with_name("browser-import.cookies.txt")
         temp_path.unlink(missing_ok=True)
         command = [
@@ -1151,12 +1151,12 @@ class LoginProvider:
         finally:
             temp_path.unlink(missing_ok=True)
         if not cookie:
-            output = (result.stderr or result.stdout or "??? bilibili.com Cookie").strip().splitlines()
-            detail = output[-1] if output else "??? bilibili.com Cookie"
+            output = (result.stderr or result.stdout or "未找到 bilibili.com Cookie").strip().splitlines()
+            detail = output[-1] if output else "未找到 bilibili.com Cookie"
             return {
                 "status": "failed",
                 "browser": selected,
-                "message": f"??? Cookie ?????{detail}",
+                "message": f"浏览器 Cookie 导入失败：{detail}",
                 "recover": ["qr", "manual_cookie"],
             }
         login = self.store.save_cookie(cookie, f"browser_{selected}", require_login=True)
